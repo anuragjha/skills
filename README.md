@@ -1,11 +1,28 @@
 # skills
 
+[![skills.sh](https://skills.sh/b/anuragjha/skills)](https://skills.sh/anuragjha/skills)
+
 Agent skills I build for my own work, published for anyone to use. Each
 folder is a self-contained skill in the open
 [agent skills](https://agentskills.io) format — the same `SKILL.md` works
 in Claude Code and OpenAI Codex.
 
 ## Install
+
+Any agent, through the [skills.sh](https://skills.sh) directory:
+
+```sh
+npx skills add anuragjha/skills
+```
+
+Claude Code, as a plugin marketplace:
+
+```
+/plugin marketplace add anuragjha/skills
+/plugin install spec-mindmap@anuragjha-skills
+```
+
+Or plainly, by copying a folder:
 
 ```sh
 git clone https://github.com/anuragjha/skills

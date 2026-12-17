@@ -1,0 +1,21 @@
+{
+  "name": "anuragjha-skills",
+  "owner": {
+    "name": "Anurag Jha"
+  },
+  "metadata": {
+    "description": "Agent skills by Anurag Jha",
+    "version": "1.0.0"
+  },
+  "plugins": [
+    {
+      "name": "spec-mindmap",
+      "description": "Turn an OpenAPI spec or an MCP server's tool list into an interactive mind map — every operation, parameter, flag and enum as a foldable tree. Built for eval coverage.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./spec-mindmap"
+      ]
+    }
+  ]
+}
