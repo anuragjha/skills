@@ -23,6 +23,9 @@ python3 scripts/spec_mindmap.py openapi.json --html > map.html
 # MCP tools/list result -> same
 python3 scripts/spec_mindmap.py tools.json --html --title "My MCP server" > map.html
 
+# Fully self-contained: inline the renderer so the page needs no network
+python3 scripts/spec_mindmap.py tools.json --html --offline > map.html
+
 # Raw markmap Markdown (for embedding, or for diffing two spec versions)
 python3 scripts/spec_mindmap.py openapi.json > map.md
 ```

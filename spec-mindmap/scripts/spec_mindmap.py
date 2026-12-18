@@ -213,9 +213,7 @@ HTML_TEMPLATE = """<!doctype html>
 <main><svg class="mindmap"></svg></main>
 <div class="hint">Click a node to fold or unfold it · scroll to zoom · drag to pan. Bold = required.</div>
 <script type="text/template" id="map-source">__MARKDOWN__</script>
-<script src="https://cdn.jsdelivr.net/npm/d3@7.8.5/dist/d3.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/markmap-lib@0.18.12/dist/browser/index.iife.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/markmap-view@0.18.12/dist/browser/index.js"></script>
+__SCRIPTS__
 <script>
   const { Transformer, Markmap, deriveOptions } = window.markmap;
   const md = document.getElementById("map-source").textContent;
@@ -228,10 +226,39 @@ HTML_TEMPLATE = """<!doctype html>
 """
 
 
-def to_html(markdown: str, title: str) -> str:
+CDN_SCRIPTS = [
+    "https://cdn.jsdelivr.net/npm/d3@7.8.5/dist/d3.min.js",
+    "https://cdn.jsdelivr.net/npm/markmap-lib@0.18.12/dist/browser/index.iife.js",
+    "https://cdn.jsdelivr.net/npm/markmap-view@0.18.12/dist/browser/index.js",
+]
+
+
+def script_tags(offline: bool) -> str:
+    """CDN script tags, or (--offline) the same pinned scripts inlined so the
+    page renders with no network at all. Offline needs network once, at
+    generation time, to fetch the pinned versions."""
+    if not offline:
+        return "\n".join(f'<script src="{url}"></script>' for url in CDN_SCRIPTS)
+    import urllib.request
+    parts = []
+    for url in CDN_SCRIPTS:
+        with urllib.request.urlopen(url) as resp:  # noqa: S310 — pinned https URLs above
+            js = resp.read().decode("utf-8")
+        if "</script" in js:
+            raise SystemExit(f"{url} contains '</script', cannot be inlined safely")
+        parts.append(f"<script>\n{js}\n</script>")
+    return "\n".join(parts)
+
+
+def to_html(markdown: str, title: str, offline: bool = False) -> str:
     if "</script" in markdown:
         raise SystemExit("spec contains '</script', which cannot be embedded safely")
-    return HTML_TEMPLATE.replace("__TITLE__", title).replace("__MARKDOWN__", markdown)
+    return (
+        HTML_TEMPLATE
+        .replace("__TITLE__", title)
+        .replace("__SCRIPTS__", script_tags(offline))
+        .replace("__MARKDOWN__", markdown)
+    )
 
 
 # ---------------------------------------------------------------- entry point
@@ -240,6 +267,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("spec", help="openapi.json, or an MCP tools/list result as JSON")
     ap.add_argument("--html", action="store_true", help="emit a self-contained HTML page instead of Markdown")
+    ap.add_argument("--offline", action="store_true", help="with --html: inline the markmap scripts so the page needs no network to render")
     ap.add_argument("--title", help="map title (defaults to the spec's own title)")
     args = ap.parse_args()
 
@@ -255,7 +283,7 @@ def main() -> None:
 
     if args.html:
         title = markdown.splitlines()[0].lstrip("# ").split(" — ")[0]
-        sys.stdout.write(to_html(markdown, args.title or title))
+        sys.stdout.write(to_html(markdown, args.title or title, offline=args.offline))
     else:
         sys.stdout.write(markdown)
 

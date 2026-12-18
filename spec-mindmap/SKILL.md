@@ -23,6 +23,8 @@ the surface.
 
    ```sh
    python3 scripts/spec_mindmap.py spec.json --html > map.html
+   # add --offline to inline the renderer: the page then opens with no network
+   # (for embedding in a blog post, docs site, or an email attachment)
    ```
 
    Omit `--html` for raw markmap Markdown (useful for embedding, or for
