@@ -211,15 +211,27 @@ HTML_TEMPLATE = """<!doctype html>
 <body>
 <header><h1>__TITLE__</h1></header>
 <main><svg class="mindmap"></svg></main>
-<div class="hint">Click a node to fold or unfold it · scroll to zoom · drag to pan. Bold = required.</div>
+<div class="hint">Click a node to fold or unfold it · scroll to zoom · drag to pan ·
+<a href="#" id="refit">re-center</a>. Bold = required.</div>
 <script type="text/template" id="map-source">__MARKDOWN__</script>
 __SCRIPTS__
 <script>
   const { Transformer, Markmap, deriveOptions } = window.markmap;
   const md = document.getElementById("map-source").textContent;
   const { root } = new Transformer().transform(md);
-  const options = deriveOptions({ initialExpandLevel: 2, maxWidth: 420, colorFreezeLevel: 2 });
-  Markmap.create(document.querySelector("svg.mindmap"), options, root);
+  // Wrap node text to the screen, so narrow viewports read in full.
+  const maxWidth = Math.min(420, Math.max(220, window.innerWidth - 72));
+  const options = deriveOptions({ initialExpandLevel: 2, maxWidth, colorFreezeLevel: 2 });
+  const mm = Markmap.create(document.querySelector("svg.mindmap"), options, root);
+  document.getElementById("refit").addEventListener("click", (e) => {
+    e.preventDefault();
+    mm.fit();
+  });
+  let refitTimer;
+  addEventListener("resize", () => {
+    clearTimeout(refitTimer);
+    refitTimer = setTimeout(() => mm.fit(), 200);
+  });
 </script>
 </body>
 </html>
