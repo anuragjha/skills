@@ -16,6 +16,15 @@
       "skills": [
         "./spec-mindmap"
       ]
+    },
+    {
+      "name": "eval-loop",
+      "description": "A field guide for building an eval loop for an LLM system or MCP server: coverage denominators, agent-run evals, judge panels and their bias rules, review rounds — every rule traced to a primary source.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./eval-loop"
+      ]
     }
   ]
 }

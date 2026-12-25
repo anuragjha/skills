@@ -35,6 +35,7 @@ cp -r skills/<skill-name> .agents/skills/        # Codex (repo-scoped)
 | Skill | What it does |
 | --- | --- |
 | [spec-mindmap](spec-mindmap/) | Turns an OpenAPI spec or an MCP server's tool list into an interactive mind map — every operation, parameter, flag and enum as a foldable tree. Built for eval coverage: bold = required, enums spelled out, and a diff of two maps is a diff of the API surface. |
+| [eval-loop](eval-loop/) | A field guide for building an eval loop for an LLM system or MCP server: coverage denominators, agent-run evals, judge panels and their bias rules, review rounds — every rule traced to a primary source. |
 
 ## License
 
