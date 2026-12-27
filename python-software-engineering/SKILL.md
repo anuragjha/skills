@@ -1,6 +1,6 @@
 ---
 name: python-software-engineering
-description: Engineering principles for writing and reviewing Python as a typed language - decide from the data you hold, one truth per fact, safe by construction, true to the business purpose, typed everywhere (Pydantic at every boundary, unions narrowed, no Any), keyword-only arguments. Every step ends with a type check. Use before designing, writing or reviewing Python code.
+description: Engineering principles for writing and reviewing Python as a typed language - decide from the data you hold, one truth per fact, safe by construction, true to the business purpose, typed everywhere (Pydantic at every boundary, unions narrowed, no Any), keyword-only arguments, and correct when things go wrong (promises written down, tested against failures and races). Every step ends with a check. Use before designing, writing or reviewing Python code.
 ---
 
 # Python software engineering
@@ -246,9 +246,128 @@ svc.configure("localhost", 9000)             # TypeError: takes 1 positional arg
 - **Typed check:** every keyword parameter is annotated, its default has that type
   (`Optional[X] = None`, never `X = None`), and the checker accepts every call site.
 
+## 7. Correct when things go wrong
+
+Code that passes its tests can still be wrong the first time a write fails, two tasks finish
+in the other order, or someone deletes a record. For anything that counts, pays, limits or
+decides (money, quotas, access, approvals), "the tests pass" is not the bar: every promise
+holds under every way it can break.
+
+- Why: unit tests over fakes that never fail and always run in call order show only the happy
+  path. Most correctness bugs live where two working pieces meet under a failure or a race.
+
+### Write the promises down before the code
+
+State each invariant as one sentence a test can check, then list what could break it: a
+failed or lost write, a retry, a cache that expires or restarts, a delete elsewhere, two calls
+at once, the other completion order, a setting changed mid-run, a partial answer.
+
+- Example: "every charge is counted exactly once", "spend never goes down without a grant",
+  "a hard stop never waits on anything else", "a declined request grants nothing".
+- **Check:** each promise has a test per thing that can break it, and the test fails on the
+  code from before the fix.
+
+### Know what the code you build on promises
+
+Before relying on a table, a helper or a library, read what it guarantees: who else writes and
+deletes it, what it does on failure (raise, return an error, log and carry on), what it means
+by `None`. A store built for reports is not a ledger.
+
+- Example: usage rows deleted with their run, a summary whose cost is `None` when any one item
+  is unpriced, a save that logs its error and returns normally. Each is fine for a report and
+  wrong for a budget.
+- **Check:** the write-up names each reused store or helper and the promise this change needs
+  from it; where it falls short, the change fixes it or keeps a record of its own.
+
+### Trace every way a deciding value gets in
+
+A value that decides something (a model, a connection, a limit, a price) usually has more than
+one source: stored config, a per-call override, a default, a cache. Find them all, and decide
+once from the one that will really be used.
+
+```python
+def effective_model(*, stored: Optional[str], override: Optional[str], default: str) -> str:
+    return override or stored or default  # the same rule the caller that runs it uses
+```
+
+- **Check:** the checked value and the used value are the same object, resolved once
+  (`resolved: Connection = ...` passed down), never looked up again by name.
+
+### Partial knowledge stays partial
+
+Never turn "some unknown" into "all unknown" or into zero. Keep what you know and count what
+you don't.
+
+```python
+class Cost(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    known: float
+    unknown_items: int
+
+    @property
+    def complete(self) -> bool:
+        return self.unknown_items == 0
+```
+
+- **Check:** no `Optional[float]` total that means both "nothing" and "not all"; the type says
+  which.
+
+### Order effects by what must never wait
+
+Do the step the promise depends on first (stop the run, write the ledger), then the slow or
+fallible extras (notify, log, refresh a view). A failed or slow extra never undoes or delays
+the main step.
+
+- **Check:** the enforcing step comes before the first `await` on anything outside it, and a
+  test with a slow or failing extra still sees the main step done.
+
+### Caches follow the source, never lead it
+
+Drop or replace a cached copy only after the source write is confirmed. A refill must not
+write an answer older than a write that finished meanwhile (a version or generation it checks
+on write). A cache that expires must lose nothing.
+
+- **Check:** a failed source write leaves the cache as it was; a refill test with the read
+  delayed past a newer write keeps the newer value.
+
+### Two writes are one step, or a recoverable one
+
+A decision that writes twice (grant, then mark approved) either commits together (a
+transaction) or is ordered and compensated so every failure point leaves a state that is true
+and can be resumed. A check-then-write is one conditional write.
+
+```python
+await coll.update_one({"_id": id, "key": None}, {"$set": {"key": new_key()}})
+doc = await coll.find_one({"_id": id})  # both callers read the same key
+```
+
+- **Check:** a test raises at each write in turn and asserts the stored state is still true.
+
+### Fakes that fail, tests that choose the order
+
+A fake that always succeeds hides half the bugs. Give fakes a way to raise on the Nth call and
+to hold a call until the test releases it, and test every order two concurrent steps can
+finish in.
+
+- **Check:** every promise above has at least one test that injects a failure or picks the
+  completion order.
+
+### Review for correctness on its own
+
+A review of structure (names, layers, types) and a review of correctness (does every promise
+hold under failure) are different passes. Do both, and don't call the first one the second.
+
+- **Check:** the write-up lists the promises and the failure each was tested under; "CI is
+  green" is never the reason a change is called ready.
+
 ## Before you call a change done
 
 1. The checker, in strict mode, shows no new error on the files you touched and on their callers.
 2. Every module you changed imports (annotations evaluated at runtime are real code).
 3. Tests pass, compared against the same run before the change.
 4. The write-up names fixes as fixes and lists every change in behaviour outside the feature.
+5. For code that counts, pays, limits or decides: the promises are written down, each has a
+   test for every way it can break (failed write, retry, expiry, delete, race, change
+   mid-run), and those tests fail on the code from before the change.
+6. Every store, helper and library the change relies on was checked for what it promises on
+   failure, and every source of each deciding value is traced to one resolution.
