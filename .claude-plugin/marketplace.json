@@ -25,6 +25,15 @@
       "skills": [
         "./eval-loop"
       ]
+    },
+    {
+      "name": "python-software-engineering",
+      "description": "Principles for writing and reviewing Python as a typed language: decide from the data you hold, one truth per fact, safe by construction, Pydantic at every boundary, unions narrowed, no Any, keyword-only arguments, and a type check at the end of every step.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./python-software-engineering"
+      ]
     }
   ]
 }
