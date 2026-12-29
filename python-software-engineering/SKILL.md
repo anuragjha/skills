@@ -1,6 +1,6 @@
 ---
 name: python-software-engineering
-description: Engineering principles for writing and reviewing Python as a typed language - decide from the data you hold, one truth per fact, safe by construction, true to the business purpose, typed everywhere (Pydantic at every boundary, unions narrowed, no Any), keyword-only arguments, and correct when things go wrong (promises written down, tested against failures and races). Every step ends with a check. Use before designing, writing or reviewing Python code.
+description: Engineering principles for writing and reviewing Python as a typed language - decide from the data you hold, one truth per fact, safe by construction, true to the business purpose, typed everywhere (Pydantic at every boundary, unions narrowed, no Any), keyword-only arguments, correct when things go wrong (promises written down, tested against failures and races), safe database writes (transactions, and a locked_by / locked_at lock so one writer holds a record), and reuse of the mechanisms the code already has. Every step ends with a check. Use before designing, writing or reviewing Python code.
 ---
 
 # Python software engineering
@@ -360,6 +360,131 @@ hold under failure) are different passes. Do both, and don't call the first one 
 - **Check:** the write-up lists the promises and the failure each was tested under; "CI is
   green" is never the reason a change is called ready.
 
+## 8. Safe writes: a transaction, and one writer per record
+
+Every write to the database runs in a transaction, so it happens whole or not at all. When a
+writer reads a record, works on it and writes it back, it also takes a lock on that record
+first, stored in two columns: `locked_by` (which writer) and `locked_at` (since when).
+
+- Why: two writers that read the same row and both write it back lose one of the changes, and
+  nothing fails. With the lock, the second writer is told no before it starts.
+
+The mechanism, in this order:
+
+1. **Acquire.** In a transaction, fill `locked_by` and `locked_at` only if both are empty. One
+   conditional `UPDATE`, never a `SELECT` followed by an `UPDATE`: two writers can both see empty.
+2. **Only the writer that got the lock goes on.** One row changed means it holds the lock; none
+   means someone else does, so it stops, waits or reports, and writes nothing.
+3. **Update and release together.** One statement writes the new values and empties both
+   columns, only where `locked_by` is still this writer. There is no moment when the row is
+   saved but locked, or unlocked but not saved.
+
+```python
+LEASE_SECONDS: int = 60   # well above the longest normal hold
+
+class Invoice(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True)
+    id: str
+    total: Decimal
+
+class LockLost(Exception):
+    """The lock is no longer this writer's; nothing was written."""
+
+def acquire(*, conn: Connection, invoice_id: str, writer: str) -> Optional[Invoice]:
+    """The invoice as it is now, locked for `writer`; None when it is held or missing."""
+    with conn.transaction(), conn.cursor(row_factory=class_row(Invoice)) as cur:
+        cur.execute(
+            """UPDATE invoices SET locked_by = %(writer)s, locked_at = now()
+               WHERE id = %(id)s
+                 AND ((locked_by IS NULL AND locked_at IS NULL)
+                      OR locked_at < now() - make_interval(secs => %(lease)s))
+               RETURNING id, total""",
+            {"writer": writer, "id": invoice_id, "lease": LEASE_SECONDS},
+        )
+        return cur.fetchone()
+
+def save_and_release(*, conn: Connection, invoice: Invoice, writer: str) -> None:
+    with conn.transaction():
+        saved: int = conn.execute(
+            """UPDATE invoices SET total = %(total)s, locked_by = NULL, locked_at = NULL
+               WHERE id = %(id)s AND locked_by = %(writer)s""",
+            {"total": invoice.total, "id": invoice.id, "writer": writer},
+        ).rowcount
+        if saved != 1:
+            raise LockLost(invoice.id)
+
+def release(*, conn: Connection, invoice_id: str, writer: str) -> None:
+    """Give the lock back without a change, when the work failed."""
+    with conn.transaction():
+        conn.execute(
+            """UPDATE invoices SET locked_by = NULL, locked_at = NULL
+               WHERE id = %(id)s AND locked_by = %(writer)s""",
+            {"id": invoice_id, "writer": writer},
+        )
+
+def add_fee(*, conn: Connection, invoice_id: str, fee: Decimal) -> bool:
+    """The one way to change a total. False when another writer holds the invoice."""
+    writer: str = f"add_fee:{uuid4()}"
+    invoice: Optional[Invoice] = acquire(conn=conn, invoice_id=invoice_id, writer=writer)
+    if invoice is None:
+        return False
+    try:
+        changed: Invoice = invoice.model_copy(update={"total": invoice.total + fee})
+        save_and_release(conn=conn, invoice=changed, writer=writer)
+    except BaseException:
+        release(conn=conn, invoice_id=invoice_id, writer=writer)
+        raise
+    return True
+```
+
+- **Read after the lock, not before.** `acquire` returns the row as it is once locked. Values
+  read earlier may already be old.
+- **A crashed writer must not lock a record forever.** `locked_at` is there for that: past the
+  lease, the next writer may take over. A slow writer that lost its lock this way fails at step
+  3, because `locked_by` is no longer its own, so it can never overwrite the new holder.
+- **`locked_by` is new for each attempt** (a name plus a uuid). A user id or host name alone lets
+  two tasks of the same user both believe they hold the lock.
+- **The database's clock sets and judges `locked_at`** (`now()`), never each worker's own.
+- **Every writer uses it.** The columns stop only writers that check them, so one module owns the
+  writes to the table (section 3). Readers are not blocked.
+- **Keep transactions short.** Slow work and network calls go between acquire and save, outside
+  any transaction. If the whole change is one statement (`total = total + 5`), or a few quick ones
+  that a `SELECT ... FOR UPDATE` can cover, the transaction alone is enough.
+- With psycopg, open the connection with `autocommit=True`, so that each `conn.transaction()`
+  commits when it ends and is not held inside an outer one.
+- **Typed check:** `acquire` returns `Optional[Invoice]`, so the checker refuses a write that did
+  not handle "someone else has it". Tests on a real database cover two writers at once (one
+  wins), a crash while holding, a takeover after the lease, and the old holder saving late.
+
+## 9. Don't reinvent the mechanism
+
+Before writing a mechanism (a lock, a retry, a cache, a queue, pagination, an auth check, an
+error shape), look for it in the codebase. If it is already done there, use that one, the same
+way the existing callers do.
+
+- Why: a second mechanism for the same job is a second truth (section 2). The two drift apart,
+  a fix reaches only one of them, and two locks that do not know each other lock nothing.
+- Search by what it does, not only by the name you would give it, and read two or three callers
+  to learn the pattern. Section 8 included: if the code already locks records some other way,
+  use that way.
+- If it almost fits, extend it where it lives, so every caller gains. Don't copy and adjust it.
+
+**If the existing mechanism is flawed**, don't quietly build a better one beside it, and don't
+quietly rewrite it inside an unrelated change:
+
+1. Tell the user what is wrong, where (file and function), and what it can cause.
+2. Ask them where to create the issue that tracks it (which tracker, project or repository), and
+   create it there once they answer.
+3. Meanwhile, keep to the existing mechanism, and name the issue in the write-up. If the flaw
+   would make this change wrong or unsafe, stop and let the user decide first.
+
+- Example: the code has a `with_retry` helper that also retries payments. Don't add
+  `with_safe_retry`. Report that a payment can be sent twice, ask where to file it, and ask before
+  sending payments through it.
+- **Typed check:** the change imports the existing mechanism's types instead of declaring
+  parallel ones. The write-up names the mechanism reused, or says what was searched for and not
+  found.
+
 ## Before you call a change done
 
 1. The checker, in strict mode, shows no new error on the files you touched and on their callers.
@@ -371,3 +496,7 @@ hold under failure) are different passes. Do both, and don't call the first one 
    mid-run), and those tests fail on the code from before the change.
 6. Every store, helper and library the change relies on was checked for what it promises on
    failure, and every source of each deciding value is traced to one resolution.
+7. Every database write runs in a transaction, and every read-change-write of a record holds its
+   lock from acquire to release.
+8. Each mechanism the change needed was looked for in the codebase first. A flaw found in one was
+   reported to the user, with the issue filed where they chose.
