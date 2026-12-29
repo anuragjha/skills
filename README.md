@@ -37,6 +37,7 @@ cp -r skills/<skill-name> .agents/skills/        # Codex (repo-scoped)
 | [spec-mindmap](spec-mindmap/) | Turns an OpenAPI spec or an MCP server's tool list into an interactive mind map — every operation, parameter, flag and enum as a foldable tree. Built for eval coverage: bold = required, enums spelled out, and a diff of two maps is a diff of the API surface. |
 | [eval-loop](eval-loop/) | A field guide for building an eval loop for an LLM system or MCP server: coverage denominators, agent-run evals, judge panels and their bias rules, review rounds — every rule traced to a primary source. |
 | [python-software-engineering](python-software-engineering/) | Principles for writing and reviewing Python as a typed language, like strict TypeScript: decide from the data you hold, one truth per fact, safe by construction, Pydantic at every boundary, unions narrowed, no `Any`, keyword-only arguments. Every step ends with a type check, and the checker runs in strict mode. |
+| [distributed-systems-engineering](distributed-systems-engineering/) | Principles for code that runs as many processes, workers or threads against shared sources of truth. Starts with the timed local cache: keep a value in the runtime's own memory for a fixed window so reads stop costing a network call each, with tested asyncio and thread versions. |
 
 ## License
 

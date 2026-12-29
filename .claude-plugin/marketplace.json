@@ -34,6 +34,15 @@
       "skills": [
         "./python-software-engineering"
       ]
+    },
+    {
+      "name": "distributed-systems-engineering",
+      "description": "Principles for code that runs as many processes, workers or threads against shared sources of truth, starting with the timed local cache: fixed window, one refill per key, failures never kept, own writes dropped.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./distributed-systems-engineering"
+      ]
     }
   ]
 }
