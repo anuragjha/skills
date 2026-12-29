@@ -5,12 +5,35 @@ description: Turn an OpenAPI spec or an MCP server's tool list into an interacti
 
 # spec-mindmap
 
+Each section opens with a diagram, and the text under it describes the diagram.
+
+```mermaid
+flowchart LR
+    S["Spec, JSON"] -->|"same spec, same map"| C["spec_mindmap.py"]
+    C --> T["Tree: tool, parameter, enum value"]
+    T --> A["Audit the surface"]
+    T --> E["Plan eval coverage"]
+    T --> D["Diff two versions"]
+```
+
 Build a mind map of an API or MCP tool surface from its machine-readable
 description. The map is deterministic — derived entirely from the spec — so
 two runs on the same spec are identical, and a diff of two maps is a diff of
 the surface.
 
 ## Steps
+
+```mermaid
+flowchart LR
+    O["OpenAPI: openapi.json"] --> F["1 Local JSON file"]
+    M["MCP: tools/list result"] --> F
+    F --> R["2 spec_mindmap.py"]
+    R -->|"--html"| H["map.html, renderer from a CDN"]
+    R -->|"--html --offline"| I["map.html, renderer inlined"]
+    R -->|"no flag"| K["Markdown, to embed or diff"]
+    H --> D["3 Open or publish"]
+    I --> D
+```
 
 1. **Get the spec as a local JSON file.**
    - OpenAPI: fetch the service's `openapi.json` (FastAPI serves it at
@@ -37,6 +60,16 @@ the surface.
 
 ## Reading the map
 
+```mermaid
+flowchart LR
+    R["API"] --> T["Tag or tool"]
+    T --> P1["<b>status</b>: bold, so required"]
+    T --> P2["limit: default 20, max 100"]
+    P1 --> E1["open"]
+    P1 --> E2["closed"]
+    E1 & E2 & P2 -.->|"each leaf"| C["A value an eval can exercise"]
+```
+
 - One branch per tag (OpenAPI) or tool (MCP); leaves are parameters and
   body fields.
 - **Bold** = required. Enums are spelled out in full; defaults and bounds
@@ -45,6 +78,15 @@ the surface.
   checklist drawn as a tree.
 
 ## Comparing versions
+
+```mermaid
+flowchart LR
+    A["Old spec"] -->|"no --html"| M1["old.md"]
+    B["New spec"] -->|"no --html"| M2["new.md"]
+    M1 --> D["diff"]
+    M2 --> D
+    D --> L["Added tools, renamed parameters, changed enums"]
+```
 
 Generate Markdown (no `--html`) from two versions of the spec and diff the
 two files: added tools, renamed parameters, and changed enums appear as

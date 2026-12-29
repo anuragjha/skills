@@ -5,6 +5,27 @@ description: Engineering principles for writing and reviewing Python as a typed 
 
 # Python software engineering
 
+Each section opens with a diagram that shows the principle. The text under it describes the
+diagram: the reason, the example and the check.
+
+```mermaid
+flowchart TD
+    subgraph know["Know the truth"]
+        P1["1 Decide from data"] --> P2["2 One truth per fact"]
+    end
+    subgraph shape["Shape the code"]
+        P3["3 Safe by construction"] --> P4["4 True to the business"] --> P5["5 Typed everywhere"] --> P6["6 Keyword-only"]
+    end
+    subgraph hold["Hold under failure"]
+        P7["7 Correct when things go wrong"] --> P8["8 One writer per record"] --> P9["9 Reuse the mechanism"]
+    end
+    know -->|"types carry the truth"| shape
+    shape -->|"promises get tested"| hold
+    P0["0 Checker in strict mode"] -.->|"closes every step"| know
+    P0 -.-> shape
+    P0 -.-> hold
+```
+
 How to write Python that reads and checks like a typed language. Not a new language and not Go:
 think TypeScript in strict mode. Plain Python, with every value typed, so the type checker can
 do the work a compiler does.
@@ -14,6 +35,15 @@ an example, and a **typed check** that closes the step. The typed check repeats 
 redundancy is the point, so no step ends with an untyped value in it.
 
 ## 0. Turn the checker on
+
+```mermaid
+flowchart TD
+    B["Count the errors"] --> E["Make the change"]
+    E --> A["Count again: same files, same command"]
+    A --> C{"A new error?"}
+    C -->|no| OK["Go on, the old backlog may stay"]
+    C -->|yes| F["Fix it, like a failing test"] --> A
+```
 
 Types only help when something reads them. Run a checker in strict mode on every change, in CI
 and in the editor, and treat a new error like a failing test.
@@ -33,6 +63,18 @@ reportMissingTypeStubs = false   # untyped third-party packages: wrap them (sect
 
 ## 1. Decide from the data you have, deterministically
 
+```mermaid
+flowchart LR
+    subgraph right["Read it"]
+        R[("Stored connection: owner_id")] --> D["payer_of"]
+        U["User"] --> D
+        D --> P["Payer, always the same answer"]
+    end
+    subgraph wrong["Be told it"]
+        C["Each caller"] -->|"billed_to, may be wrong"| X["Payer, a guess"]
+    end
+```
+
 Use the information already available to make a decision, so the same data always gives the
 same, correct answer. Never ask a caller to tell you what the data already says, and never guess
 what can be read.
@@ -51,6 +93,20 @@ def payer_of(*, connection: Connection, caller: User) -> Payer:
 
 ## 2. One truth per fact
 
+```mermaid
+flowchart LR
+    subgraph one["One truth"]
+        T[("Table")] -->|answers| A["Reader A"]
+        T -->|answers| B["Reader B"]
+        T -.->|"fills, never the reverse"| C["Cache"]
+    end
+    subgraph two["Two truths"]
+        S1["Flag"] --> R1["Reader A"]
+        S2["Copy of the flag"] --> R2["Reader B"]
+        S1 -.-|"drift apart"| S2
+    end
+```
+
 Each kind of information has one source. No second copy, second flag or second path that says
 the same thing: two truths drift apart, and then one is wrong.
 
@@ -61,6 +117,13 @@ the same thing: two truths drift apart, and then one is wrong.
   type. No parallel `Literal[...]` lists or hand-copied field sets.
 
 ## 3. Safe by construction, not by remembering
+
+```mermaid
+flowchart LR
+    W["Someone forgets the payer"] --> T{"Required in the constructor?"}
+    T -->|yes| C["Checker refuses the code"] --> S["Never runs wrong"]
+    T -->|"no, a step to remember"| R["Runs"] --> B["Wrong bill, found later"]
+```
 
 Don't rely on anyone remembering a step. Make the wrong thing impossible to write (a required
 argument, a type, one function that is the only way in), and back it with a test that says what
@@ -81,6 +144,16 @@ class BillingClient:
 
 ## 4. True to the business purpose
 
+```mermaid
+flowchart LR
+    N["Business need"] --> Q{"Does the change serve it?"}
+    Q -->|yes| T["Signatures name it: Invoice, Budget, Payer"]
+    Q -->|"only looks complete"| X["Leave it out"]
+    T --> H{"What is it, honestly?"}
+    H --> F["Fix"]
+    H --> G["Regression"]
+```
+
 Every change does what the business needs and nothing that works against it. Don't add code
 that only looks complete. Call fixes fixes and regressions regressions, never one the other.
 
@@ -88,6 +161,14 @@ that only looks complete. Call fixes fixes and regressions regressions, never on
   (`dict`, `tuple[str, int]`); a reader can tell what the code is for from its signatures.
 
 ## 5. Typed everywhere
+
+```mermaid
+flowchart TD
+    O["Untyped world: JSON, documents, env"] -->|"validate once"| M["Model"]
+    M -->|"typed argument"| F["Function"]
+    F -->|"typed return"| G["Next function"]
+    O -.->|"raw dict or Any: the caller guesses"| X["Error at run time"]
+```
 
 Every function and method states the types of its arguments and of what it returns, and returns
 a typed value: a Pydantic model, a typed client or a named type, never a bare `dict`, `Any` or an
@@ -97,6 +178,18 @@ untyped tuple when the type is known.
   and a wrong guess is found only at run time.
 
 ### Data at the boundary becomes a model where it is read
+
+```mermaid
+flowchart LR
+    DB[("Database document")] -->|model_validate| M["Order"]
+    H["HTTP or Redis JSON"] -->|model_validate_json| M
+    L["JSON list"] -->|TypeAdapter| M
+    E["Environment"] -->|BaseSettings| S["Settings"]
+    subgraph inside["Rest of the code: models only"]
+        M
+        S
+    end
+```
 
 Anything untyped (a database document, JSON, a dict, a Redis value, an HTTP payload, an
 environment variable) becomes its type the moment it enters, in the module that owns that data,
@@ -125,6 +218,15 @@ orders: list[Order] = Orders.validate_json(response.text)
 
 ### No `Any`, no `cast`, no `getattr` with a default
 
+```mermaid
+flowchart TD
+    V["A value of unknown type"] --> R{"Does the code read it?"}
+    R -->|"no, passed through"| A["Any is allowed"]
+    R -->|"yes, and its shape is known"| M["Validate into a model, read auth.api_key"]
+    R -->|"yes, and it may be anything"| O["object, then narrow"]
+    R -.->|"cast or getattr default"| X["A lie the checker believes"]
+```
+
 - Read a typed attribute: `auth.api_key`, never `getattr(auth, "api_key", None)`.
 - `cast` is a lie the checker believes; validate instead.
 - `Any` stays only for a value that can truly be anything (passed through untouched, a JSON
@@ -132,6 +234,15 @@ orders: list[Order] = Orders.validate_json(response.text)
   accept anything and then narrow it.
 
 ### Unions, narrowed before use
+
+```mermaid
+flowchart TD
+    A["Answer = ImageClient, VideoClient or Exception"] --> Q1{"no_client(answer)?"}
+    Q1 -->|yes| E["raise NoConnection"]
+    Q1 -->|no| Q2{"isinstance ImageClient?"}
+    Q2 -->|no| T["raise TypeError"]
+    Q2 -->|"yes, type is now known"| G["answer.generate(...)"]
+```
 
 A value that is one of a few types is their union, and the caller narrows it with `isinstance`
 (or a `TypeIs` helper) before it uses it, just as TypeScript narrows on `typeof`.
@@ -154,6 +265,23 @@ image: bytes = await answer.generate(prompt=prompt)   # the checker knows it is 
   the union forces the decision.
 
 ### A class says which types go with it
+
+```mermaid
+classDiagram
+    class Connector~C, A~ {
+        <<abstract>>
+        +auth_model() type~A~
+        +build(auth: A) C
+        +from_record(record) C
+    }
+    class StripeConnector {
+        +auth_model() type~ApiKeyAuth~
+        +build(auth: ApiKeyAuth) StripeClient
+    }
+    Connector <|-- StripeConnector : C is StripeClient, A is ApiKeyAuth
+    StripeConnector ..> ApiKeyAuth : validates into
+    StripeConnector ..> StripeClient : builds
+```
 
 When a family of classes each carry their own types, the class declares them, through a generic
 and a method that returns the type, so once you know the class you know the types. Never a second
@@ -188,6 +316,13 @@ class StripeConnector(Connector[StripeClient, ApiKeyAuth]):
 
 ### Every variable states its type where it is first bound
 
+```mermaid
+flowchart LR
+    B["First binding: client: Optional[C] = None"] -->|"type is stated"| L["Later: client = build()"]
+    L -->|"same type"| OK["Accepted"]
+    L -->|"another type"| X["Refused on that line"]
+```
+
 An annotated left-hand side, not only a typed right-hand side. The annotation is the type the
 checker infers there (or the wider type the variable is meant to hold), so it says what is true,
 never a guess.
@@ -213,6 +348,14 @@ client: Optional[C] = None
 
 ### Third-party code without types
 
+```mermaid
+flowchart LR
+    Y["Your typed code"] -->|"typed call"| A["One small adapter"]
+    A -->|"untyped call"| L["Library without types"]
+    L -->|"raw result"| A
+    A -->|"validated model"| Y
+```
+
 Wrap it once in a small typed adapter that validates what comes back, and type the rest of your
 code against the adapter.
 
@@ -221,6 +364,14 @@ code against the adapter.
   name is annotated; the checker shows no new error.
 
 ## 6. Keyword-only parameters, keyword arguments at every call
+
+```mermaid
+flowchart LR
+    D["def configure(self, *, host, port)"] --> N["configure(host=..., port=...)"]
+    D --> P["configure('localhost', 9000)"]
+    N -->|"each value is named"| OK["Runs, safe to reorder"]
+    P -->|"star refuses it"| X["TypeError"]
+```
 
 Every function and method takes its parameters keyword-only: a bare `*` right after `self` /
 `cls`, so Python itself refuses a positional call. Every call names each argument.
@@ -248,6 +399,15 @@ svc.configure("localhost", 9000)             # TypeError: takes 1 positional arg
 
 ## 7. Correct when things go wrong
 
+```mermaid
+flowchart TD
+    W["Write the promises down"] --> K["Know what you build on"] --> T["Trace every deciding value"]
+    T --> C["Code: partial stays partial, effects in order, caches follow, writes recoverable"]
+    C --> F["Fakes that fail, orders the test picks"]
+    F -->|"a promise broke"| C
+    F -->|"all hold"| R["Review for correctness on its own"]
+```
+
 Code that passes its tests can still be wrong the first time a write fails, two tasks finish
 in the other order, or someone deletes a record. For anything that counts, pays, limits or
 decides (money, quotas, access, approvals), "the tests pass" is not the bar: every promise
@@ -257,6 +417,17 @@ holds under every way it can break.
   path. Most correctness bugs live where two working pieces meet under a failure or a race.
 
 ### Write the promises down before the code
+
+```mermaid
+flowchart LR
+    P["Promise: every charge is counted exactly once"] --> B1["Lost write"] --> T1["Test"]
+    P --> B2["Retry"] --> T2["Test"]
+    P --> B3["Two calls at once"] --> T3["Test"]
+    P --> B4["Setting changed mid-run"] --> T4["Test"]
+    T1 & T2 & T3 & T4 --> O{"Fails on the code from before?"}
+    O -->|yes| OK["The test proves something"]
+    O -->|no| X["Rewrite the test"]
+```
 
 State each invariant as one sentence a test can check, then list what could break it: a
 failed or lost write, a retry, a cache that expires or restarts, a delete elsewhere, two calls
@@ -269,6 +440,14 @@ at once, the other completion order, a setting changed mid-run, a partial answer
 
 ### Know what the code you build on promises
 
+```mermaid
+flowchart TD
+    S["Store or helper to reuse"] --> Q["Who writes and deletes? What on failure? What does None mean?"]
+    Q --> D{"Promises what this change needs?"}
+    D -->|yes| U["Rely on it, name the promise"]
+    D -->|"no, it was built for reports"| F["Fix it, or keep a record of your own"]
+```
+
 Before relying on a table, a helper or a library, read what it guarantees: who else writes and
 deletes it, what it does on failure (raise, return an error, log and carry on), what it means
 by `None`. A store built for reports is not a ledger.
@@ -280,6 +459,15 @@ by `None`. A store built for reports is not a ledger.
   from it; where it falls short, the change fixes it or keeps a record of its own.
 
 ### Trace every way a deciding value gets in
+
+```mermaid
+flowchart LR
+    O["Per-call override"] -->|first| R["effective_model, one resolution"]
+    S["Stored config"] -->|second| R
+    D["Default"] -->|last| R
+    R -->|"same object"| C["Checked"]
+    R -->|"same object"| U["Used"]
+```
 
 A value that decides something (a model, a connection, a limit, a price) usually has more than
 one source: stored config, a per-call override, a default, a cache. Find them all, and decide
@@ -294,6 +482,16 @@ def effective_model(*, stored: Optional[str], override: Optional[str], default: 
   (`resolved: Connection = ...` passed down), never looked up again by name.
 
 ### Partial knowledge stays partial
+
+```mermaid
+flowchart LR
+    I["Items: 3 priced, 1 unknown"] --> G["Cost: known 12.50, unknown_items 1"]
+    G --> T["Still true"]
+    I -.->|"Optional total"| N["None: all unknown"]
+    I -.->|"count as zero"| Z["12.50: looks complete"]
+    N -.-> F["False"]
+    Z -.-> F
+```
 
 Never turn "some unknown" into "all unknown" or into zero. Keep what you know and count what
 you don't.
@@ -314,6 +512,12 @@ class Cost(BaseModel):
 
 ### Order effects by what must never wait
 
+```mermaid
+flowchart LR
+    E["Limit reached"] --> S["1 Stop the run"] --> L["2 Write the ledger"] --> N["3 Notify, log, refresh"]
+    N -.->|"slow or fails"| K["Steps 1 and 2 still stand"]
+```
+
 Do the step the promise depends on first (stop the run, write the ledger), then the slow or
 fallible extras (notify, log, refresh a view). A failed or slow extra never undoes or delays
 the main step.
@@ -323,6 +527,21 @@ the main step.
 
 ### Caches follow the source, never lead it
 
+```mermaid
+sequenceDiagram
+    participant R as Refill
+    participant S as Source
+    participant W as Writer
+    participant C as Cache
+    R->>C: note the version, 7
+    R->>S: read the old value
+    W->>S: write
+    S-->>W: confirmed
+    W->>C: drop, now version 8
+    R->>C: put the old value, read at version 7
+    C-->>R: refused, version is 8
+```
+
 Drop or replace a cached copy only after the source write is confirmed. A refill must not
 write an answer older than a write that finished meanwhile (a version or generation it checks
 on write). A cache that expires must lose nothing.
@@ -331,6 +550,17 @@ on write). A cache that expires must lose nothing.
   delayed past a newer write keeps the newer value.
 
 ### Two writes are one step, or a recoverable one
+
+```mermaid
+flowchart TD
+    A["Approve: grant, then mark approved"] --> T{"One transaction possible?"}
+    T -->|yes| C["Both commit, or neither"]
+    T -->|no| G["Write the grant"]
+    G -->|ok| M["Mark approved"]
+    G -->|fails| S1["Nothing granted, state still true: retry"]
+    M -->|fails| S2["Undo the grant, or resume from it"]
+    M -->|ok| D["Done"]
+```
 
 A decision that writes twice (grant, then mark approved) either commits together (a
 transaction) or is ordered and compensated so every failure point leaves a state that is true
@@ -345,6 +575,16 @@ doc = await coll.find_one({"_id": id})  # both callers read the same key
 
 ### Fakes that fail, tests that choose the order
 
+```mermaid
+flowchart LR
+    T["Test"] -->|"raise on call N"| F["Fake"]
+    T -->|"hold, then release"| F
+    F --> O1["Order A then B"]
+    F --> O2["Order B then A"]
+    F --> E["Failure at step N"]
+    O1 & O2 & E --> P["Promise still true?"]
+```
+
 A fake that always succeeds hides half the bugs. Give fakes a way to raise on the Nth call and
 to hold a call until the test releases it, and test every order two concurrent steps can
 finish in.
@@ -354,6 +594,16 @@ finish in.
 
 ### Review for correctness on its own
 
+```mermaid
+flowchart LR
+    C["Change"] --> S["Pass 1: structure, names, layers, types"]
+    C --> K["Pass 2: does each promise hold under failure?"]
+    S --> R{"Both done?"}
+    K --> R
+    R -->|yes| OK["Ready"]
+    G["CI is green"] -.->|"not a reason"| OK
+```
+
 A review of structure (names, layers, types) and a review of correctness (does every promise
 hold under failure) are different passes. Do both, and don't call the first one the second.
 
@@ -361,6 +611,23 @@ hold under failure) are different passes. Do both, and don't call the first one 
   green" is never the reason a change is called ready.
 
 ## 8. Safe writes: a transaction, and one writer per record
+
+```mermaid
+sequenceDiagram
+    participant A as Writer A
+    participant R as Row
+    participant B as Writer B
+    Note over R: locked_by and locked_at empty
+    A->>R: 1 acquire: fill both if empty (transaction)
+    R-->>A: 1 row changed, lock held, current values
+    B->>R: 1 acquire: fill both if empty
+    R-->>B: 0 rows changed
+    Note over B: stops, writes nothing
+    Note over A: 2 works on the values, no transaction open
+    A->>R: 3 save and empty both, if locked_by is still A (transaction)
+    R-->>A: 1 row changed, saved and released
+    Note over R: if A crashes, the lock can be taken over after the lease
+```
 
 Every write to the database runs in a transaction, so it happens whole or not at all. When a
 writer reads a record, works on it and writes it back, it also takes a lock on that record
@@ -458,6 +725,21 @@ def add_fee(*, conn: Connection, invoice_id: str, fee: Decimal) -> bool:
 
 ## 9. Don't reinvent the mechanism
 
+```mermaid
+flowchart TD
+    N["You need a mechanism"] --> S["Search the codebase by what it does"]
+    S --> F{"Already there?"}
+    F -->|no| B["Write it once, say what you searched for"]
+    F -->|yes| Q{"Sound?"}
+    Q -->|yes| U["Use it as its callers do"]
+    Q -->|"almost fits"| E["Extend it where it lives"]
+    Q -->|flawed| T["Tell the user: what, where, what it can cause"]
+    T --> A["Ask where to create the issue, create it there"]
+    A --> D{"Does the flaw make this change unsafe?"}
+    D -->|no| U
+    D -->|yes| W["Stop, the user decides first"]
+```
+
 Before writing a mechanism (a lock, a retry, a cache, a queue, pagination, an auth check, an
 error shape), look for it in the codebase. If it is already done there, use that one, the same
 way the existing callers do.
@@ -486,6 +768,12 @@ quietly rewrite it inside an unrelated change:
   found.
 
 ## Before you call a change done
+
+```mermaid
+flowchart TD
+    A["1 Checker clean"] --> B["2 Imports work"] --> C["3 Tests compared"] --> D["4 Honest write-up"]
+    D --> E["5 Promises tested"] --> F["6 Sources traced"] --> G["7 Writes locked"] --> H["8 Mechanisms reused"] --> OK["Done"]
+```
 
 1. The checker, in strict mode, shows no new error on the files you touched and on their callers.
 2. Every module you changed imports (annotations evaluated at runtime are real code).
