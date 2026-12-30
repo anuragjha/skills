@@ -5,12 +5,24 @@ description: Research-backed pointers for building an eval loop for an LLM syste
 
 # eval-loop
 
+Each stage opens with a diagram. The text under it describes the diagram: the rules, and the
+evidence behind them.
+
 A field guide for building an eval loop: how to know what to cover, how to
 run the eval, how to judge the results without fooling yourself, and how to
 keep the loop improving. Every rule traces to a primary source (listed at
 the end) or to an end-to-end eval of a production MCP server.
 
 ## The shape of the loop
+
+```mermaid
+flowchart TD
+    M["1 Map"] -->|"full surface"| R["2 Run"]
+    R -->|"graded evidence"| J["3 Judge"]
+    J -->|findings| F["4 Fix"]
+    F -->|"new version"| D["5 Diff"]
+    D -->|"what moved is the next scope"| M
+```
 
 Five stages; the output of the last feeds the first.
 
@@ -26,6 +38,17 @@ its own fixes drifts, and a loop that never diffs re-tests what already
 passed.
 
 ## Coverage: draw the denominator first
+
+```mermaid
+flowchart TD
+    S["Spec: OpenAPI or tools/list"] -->|"deterministic script"| I["Inventory: every tool, parameter, enum, bound"]
+    I --> L["Every leaf is a test value"]
+    L --> O["Surface minus exercised = coverage owed"]
+    I -->|"gateway tool, open object"| H["Hidden surface"] -->|"second map from the layer below"| I
+    P["Inventory before the deploy"] --> D["Diff"]
+    I --> D
+    D --> N["Scope of the next eval"]
+```
 
 "We tested it" is not a number until you know what *everything* is. The
 spec already knows; derive coverage from it, mechanically.
@@ -49,6 +72,17 @@ spec already knows; derive coverage from it, mechanically.
   from the layer below, or they silently escape coverage.
 
 ## Running: an agent is the evaluator
+
+```mermaid
+flowchart TD
+    M["Inventory"] --> A["Evaluating agent, dedicated account"]
+    A -->|"every tool, transition and refusal"| S["MCP server"]
+    S -->|"response, a claim"| A
+    A -->|"recompute, read back, plain HTTP client"| V["Independent check"]
+    V -->|evidence| G["Grade"]
+    G --> W["Write-up"]
+    A -->|"EVAL- prefix"| C["Clean up, then sweep in a fresh session"]
+```
 
 The users of an MCP server are agents, so the most faithful evaluation is
 an agent using it — not a human clicking through, and not a test suite that
@@ -90,8 +124,27 @@ inside the instruction runs only if the session finishes.
 
 ## Judging: panels, metrics, bias
 
+```mermaid
+flowchart LR
+    W["Work, author hidden"] --> J1["Judge A"]
+    W --> J2["Judge B"]
+    W --> J3["Judge C"]
+    J1 & J2 & J3 -->|"criteria, then grades with evidence"| C["Synthesis"]
+    C -->|agree| S["Score that follows from the criteria"]
+    C -->|split| X["Surface the split, never average it"]
+```
+
 One strong judge is the obvious design and the literature says it is the
 wrong one.
+
+```mermaid
+flowchart TD
+    P{"Three providers reachable?"} -->|yes| R1["Rung 1: one strong model from each"]
+    P -->|no| M{"Three models from one provider?"}
+    M -->|yes| R2["Rung 2: three different models"]
+    M -->|no| R3["Rung 3: one model, three varied prompts"]
+    R1 & R2 & R3 --> T["Report which rung was used"]
+```
 
 **The diversity ladder.** A panel of diverse judges correlates better with
 human judgment than a single frontier judge, at a fraction of the cost —
@@ -112,12 +165,29 @@ Never present a lower rung as a higher one. Three same-model delegates
 agreeing is weaker evidence than three providers agreeing, and their shared
 silence weaker still.
 
+```mermaid
+flowchart TD
+    T["Task"] --> C["3 to 6 criteria: what a 10 and a 5 look like"]
+    C --> G["Grade each, with evidence"]
+    G --> O["Overall score"]
+    G -->|"after round 1"| U["Merge all judges' criteria"]
+    U -->|"shared rubric"| N["Later rounds, comparable"]
+```
+
 **Metrics before grades.** Before reviewing, each judge derives 3–6
 criteria specific to the task, stating for each what a 10 and a 5 look
 like; then grades every criterion with evidence from the work, and the
 overall score must follow from the criterion grades. After round 1, merge
 the union of criteria into one shared rubric so later rounds are
 comparable; a criterion only one judge found is a finding in itself.
+
+```mermaid
+flowchart LR
+    B1["Favors its own family"] -->|"blind the authorship"| F["Fairer grade"]
+    B2["Favors fluent style"] -->|"grade substance"| F
+    B3["Favors a position"] -->|"both orders"| F
+    B4["Follows other judges"] -->|"no cross-talk"| F
+```
 
 **Bias rules, at every rung:**
 
@@ -130,6 +200,15 @@ comparable; a criterion only one judge found is a finding in itself.
 - A split vote is signal — surface it, never average it away.
 
 ## Rounds: where improvement comes from
+
+```mermaid
+flowchart TD
+    J["Judges review, never edit"] -->|findings| I["Implementer fixes"]
+    I -->|"re-run the probes that caught them"| V{"Plateau or growth warning?"}
+    V -->|"no, new round on the merged rubric"| J
+    V -->|yes| S["Stop"]
+    X["A model reviews itself, no new input"] -.-> Z["Drift, not improvement"]
+```
 
 Models reviewing their own output without new input drift rather than
 improve; multi-round gains come from external feedback entering the loop.
@@ -144,6 +223,15 @@ improve; multi-round gains come from external feedback entering the loop.
   re-run as written, verify its fix.
 
 ## The meta-loop: evolving the eval itself
+
+```mermaid
+flowchart TD
+    R["1 Declare the rubric"] --> P["2 Run a pass, grade the gap"]
+    P --> Q{"Anything new?"}
+    Q -->|yes| G["3 Aim the next pass at the gap"] --> P
+    Q -->|"only rehashes"| S["4 Stop"]
+    P -->|"technique adopted"| C["5 Hunt its counterpoint"] --> P
+```
 
 The same loop, one level up, improves the eval suite — a research loop
 with no model training:

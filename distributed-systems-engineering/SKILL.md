@@ -5,20 +5,37 @@ description: Engineering principles for code that runs as many processes, worker
 
 # Distributed systems engineering
 
+A section with a mechanism opens with a diagram of it. The text under it describes the
+diagram: the reasons, the limits and the code.
+
 Each principle is the rule, why it holds, an example, and a **check** that closes the step.
 
 ## 1. Timed local cache: read the source at most once per window
+
+```mermaid
+sequenceDiagram
+    participant W as Worker
+    participant C as Local cache (60s)
+    participant S as Source of truth
+    W->>C: read at t=0s
+    C->>S: empty, so call
+    S-->>C: value, kept for 60s
+    C-->>W: value
+    loop every read from 1s to 59s
+        W->>C: read
+        C-->>W: local value, no network call
+    end
+    W->>C: read at t=60s
+    Note over C: window over, entry emptied
+    C->>S: call again
+    S-->>C: new value, kept for 60s
+    C-->>W: new value
+```
 
 When a runtime (a process, a worker, a thread) reads the same fact again and again over the
 network, keep the answer in that runtime's own memory for a fixed time. Inside the window, use
 the local value and make no call. When the window ends the value is gone, and the next read goes
 to the source of truth.
-
-```
-t=0s    read -> empty   -> call the source, keep the answer for 60s
-t=1-59s read -> local   -> no network call
-t=60s   read -> expired -> call the source, keep the new answer for 60s
-```
 
 - Why: a loop that needs a setting 1,000 times a minute makes 1 call instead of 1,000. It runs
   faster, the source carries less load, and the data is never older than the window.
@@ -28,6 +45,17 @@ t=60s   read -> expired -> call the source, keep the new answer for 60s
   window. Choosing the window is choosing how wrong you accept to be.
 
 ### Decide whether the fact may be cached
+
+```mermaid
+flowchart TD
+    Q{"One window old: what is the worst that happens?"}
+    Q -->|"a setting applies a little late"| Y["Cache it"]
+    Q -->|"a page looks a little old"| S["Cache it, short window"]
+    Q -->|"a revoked person still reads"| P{"Owner accepted that?"}
+    P -->|yes| S
+    P -->|no| N["Go to the source every time"]
+    Q -->|"money, quota or lock is wrong"| D["Never cache: conditional write at the source"]
+```
 
 Ask: "if this is one window old, what is the worst that happens?"
 
@@ -40,6 +68,15 @@ Ask: "if this is one window old, what is the worst that happens?"
 
 ### Choose the window
 
+```mermaid
+flowchart TD
+    RA["Any number of reads"] --> A["Worker A, own copy"]
+    RB["Any number of reads"] --> B["Worker B, own copy"]
+    A -->|"1 call per key per window"| S[("Source of truth")]
+    B -->|"1 call per key per window"| S
+    A -.- D["Copies may disagree for up to one window"] -.- B
+```
+
 - Start from the staleness the business accepts, not from the load. 60 seconds is a good default
   for settings and flags; a few seconds already removes most calls from a hot loop.
 - Calls to the source are at most `runtimes x keys / window`. With 20 workers, 5 keys and 60
@@ -48,6 +85,22 @@ Ask: "if this is one window old, what is the worst that happens?"
   agree, or react at once, this is the wrong tool: read the source, or have it push the change.
 
 ### Build it so it cannot go wrong
+
+```mermaid
+flowchart TD
+    R["read(key): the key names tenant, user, language"] --> H{"Entry in memory?"}
+    H -->|"yes, inside its window"| V["Return it, window not extended"]
+    H -->|"yes, window over"| X["Empty the entry"] --> L
+    H -->|no| L{"Refill already running for this key?"}
+    L -->|yes| J["Wait for that one call"]
+    L -->|no| C["Note the time, call the source"]
+    C -->|"value, or not found"| D{"Key dropped meanwhile?"}
+    D -->|no| M{"Cache full?"}
+    M -->|yes| Z["Remove the oldest entry"] --> K
+    M -->|no| K["Keep it, expiry counted from the noted time"]
+    D -->|yes| O["Return it, do not keep it"]
+    C -->|error| E["Raise to every waiter, keep nothing"]
+```
 
 - **Fixed window, never extended by a read.** A window that restarts on each read never ends on
   a hot key, and the value is stale forever.
@@ -69,6 +122,24 @@ Ask: "if this is one window old, what is the worst that happens?"
   wait for their window.
 
 ### For one event loop (asyncio)
+
+```mermaid
+sequenceDiagram
+    participant T as 100 tasks
+    participant C as TimedCache
+    participant S as Source
+    T->>C: get(key), 100 times
+    C->>S: one refill task
+    Note over T,C: all 100 wait on it, shielded from each other's cancel
+    T->>S: a task saves a new value
+    S-->>T: write confirmed
+    T->>C: drop(key)
+    S-->>C: old value arrives late
+    C-->>T: given to the waiters, not kept
+    T->>C: get(key)
+    C->>S: fresh read
+    S-->>C: new value, kept
+```
 
 One instance per process, created once at module or application level. An instance made inside a
 request or a function is always empty and saves nothing.
@@ -150,6 +221,21 @@ flags.drop(key=tenant_id)                         # then this process forgets it
 ```
 
 ### For threads
+
+```mermaid
+sequenceDiagram
+    participant A as Thread A
+    participant C as Cache and lock
+    participant B as Thread B
+    participant S as Source
+    A->>C: lock, key empty, register my load, unlock
+    A->>S: load, no lock held
+    B->>C: lock, load found, unlock
+    Note over B: waits on A's future
+    S-->>A: value
+    A->>C: lock, keep value, unlock
+    A-->>B: same value through the future
+```
 
 Share one cache per process, guarded by a lock. The lock covers the bookkeeping only, never the
 network call, or one slow key blocks every thread. Use one cache per thread
