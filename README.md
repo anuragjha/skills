@@ -38,6 +38,7 @@ cp -r skills/<skill-name> .agents/skills/        # Codex (repo-scoped)
 | [eval-loop](eval-loop/) | A field guide for building an eval loop for an LLM system or MCP server: coverage denominators, agent-run evals, judge panels and their bias rules, review rounds — every rule traced to a primary source. |
 | [python-software-engineering](python-software-engineering/) | Principles for writing and reviewing Python as a typed language, like strict TypeScript: decide from the data you hold, one truth per fact, safe by construction, Pydantic at every boundary, unions narrowed, no `Any`, keyword-only arguments, one writer per record, reuse of the mechanisms already in the code. Every step ends with a type check, and the checker runs in strict mode. |
 | [distributed-systems-engineering](distributed-systems-engineering/) | Principles for code that runs as many processes, workers or threads against shared sources of truth. Starts with the timed local cache: keep a value in the runtime's own memory for a fixed window so reads stop costing a network call each, with tested asyncio and thread versions. |
+| [diagram-vocabulary](diagram-vocabulary/) | The names of diagrams, charts and other visuals, and the phrases that get them out of an AI agent. Picks the type from the question being asked and the format from where it will live, with a catalog of names grouped by purpose. |
 
 ## License
 
