@@ -5,7 +5,7 @@ description: Engineering principles for code that runs as many processes, worker
 
 # Distributed systems engineering
 
-Each section opens with a diagram that shows the mechanism. The text under it describes the
+A section with a mechanism opens with a diagram of it. The text under it describes the
 diagram: the reasons, the limits and the code.
 
 Each principle is the rule, why it holds, an example, and a **check** that closes the step.
@@ -88,14 +88,16 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    R["read(key)"] --> H{"Entry in memory?"}
+    R["read(key): the key names tenant, user, language"] --> H{"Entry in memory?"}
     H -->|"yes, inside its window"| V["Return it, window not extended"]
     H -->|"yes, window over"| X["Empty the entry"] --> L
     H -->|no| L{"Refill already running for this key?"}
     L -->|yes| J["Wait for that one call"]
     L -->|no| C["Note the time, call the source"]
     C -->|"value, or not found"| D{"Key dropped meanwhile?"}
-    D -->|no| K["Keep it, expiry counted from the noted time"]
+    D -->|no| M{"Cache full?"}
+    M -->|yes| Z["Remove the oldest entry"] --> K
+    M -->|no| K["Keep it, expiry counted from the noted time"]
     D -->|yes| O["Return it, do not keep it"]
     C -->|error| E["Raise to every waiter, keep nothing"]
 ```
@@ -307,17 +309,6 @@ If the codebase already has a timed cache, use it and check it against the list 
 adding a second one.
 
 ### Check
-
-```mermaid
-flowchart LR
-    F["Fake load that counts calls"] --> T["Tests"]
-    K["Clock the test moves"] --> T
-    T --> A["Window: 1 call inside, 1 more at its end"]
-    T --> B["Crowd: many readers, 1 call"]
-    T --> C["Failure: reaches all, never kept"]
-    T --> D["Late read: never replaces a newer write"]
-    T --> E["None is kept, size stays bounded"]
-```
 
 Use a fake `load` that counts its calls and a clock the test moves; never sleep in a test.
 

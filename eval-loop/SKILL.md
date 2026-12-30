@@ -5,7 +5,7 @@ description: Research-backed pointers for building an eval loop for an LLM syste
 
 # eval-loop
 
-Each section opens with a diagram. The text under it describes the diagram: the rules, and the
+Each stage opens with a diagram. The text under it describes the diagram: the rules, and the
 evidence behind them.
 
 A field guide for building an eval loop: how to know what to cover, how to
@@ -248,15 +248,6 @@ with no model training:
    helps; same-model debate is overvalued.")
 
 ## Sources
-
-```mermaid
-flowchart LR
-    A["llm-council, PoLL, 2502.08788"] --> L["Panel and diversity ladder"]
-    B["DIV-SE, Dipper"] --> V["Rung 3: varied prompts"]
-    C["G-Eval"] --> M["Metrics before grades"]
-    D["MT-Bench, 2406.07791, judges survey"] --> X["Bias rules"]
-    E["Du et al., 2310.01798"] --> R["Rounds with outside feedback"]
-```
 
 | Source | Finding → rule |
 | --- | --- |

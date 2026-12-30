@@ -5,7 +5,7 @@ description: Engineering principles for writing and reviewing Python as a typed 
 
 # Python software engineering
 
-Each section opens with a diagram that shows the principle. The text under it describes the
+Each principle opens with a diagram that shows it. The text under it describes the
 diagram: the reason, the example and the check.
 
 ```mermaid
@@ -146,12 +146,14 @@ class BillingClient:
 
 ```mermaid
 flowchart LR
-    N["Business need"] --> Q{"Does the change serve it?"}
-    Q -->|yes| T["Signatures name it: Invoice, Budget, Payer"]
-    Q -->|"only looks complete"| X["Leave it out"]
-    T --> H{"What is it, honestly?"}
-    H --> F["Fix"]
-    H --> G["Regression"]
+    subgraph plumbing["Named after plumbing"]
+        A["charge(data: dict) returns tuple"] -->|"what is it for?"| X["Nobody can tell if it is wrong"]
+    end
+    subgraph business["Named after the business"]
+        B["charge(invoice: Invoice, payer: Payer) returns Budget"] -->|"purpose is visible"| Q{"Does the business need it?"}
+        Q -->|yes| K["Keep it"]
+        Q -->|"only looks complete"| L["Leave it out"]
+    end
 ```
 
 Every change does what the business needs and nothing that works against it. Don't add code
@@ -618,13 +620,14 @@ sequenceDiagram
     participant R as Row
     participant B as Writer B
     Note over R: locked_by and locked_at empty
-    A->>R: 1 acquire: fill both if empty (transaction)
+    Note over A: makes a new id for this attempt, name and uuid
+    A->>R: 1 acquire: locked_by = that id, locked_at = now, if both empty (transaction)
     R-->>A: 1 row changed, lock held, current values
     B->>R: 1 acquire: fill both if empty
     R-->>B: 0 rows changed
     Note over B: stops, writes nothing
     Note over A: 2 works on the values, no transaction open
-    A->>R: 3 save and empty both, if locked_by is still A (transaction)
+    A->>R: 3 save and empty both, if locked_by is still that id (transaction)
     R-->>A: 1 row changed, saved and released
     Note over R: if A crashes, the lock can be taken over after the lease
 ```
@@ -768,12 +771,6 @@ quietly rewrite it inside an unrelated change:
   found.
 
 ## Before you call a change done
-
-```mermaid
-flowchart TD
-    A["1 Checker clean"] --> B["2 Imports work"] --> C["3 Tests compared"] --> D["4 Honest write-up"]
-    D --> E["5 Promises tested"] --> F["6 Sources traced"] --> G["7 Writes locked"] --> H["8 Mechanisms reused"] --> OK["Done"]
-```
 
 1. The checker, in strict mode, shows no new error on the files you touched and on their callers.
 2. Every module you changed imports (annotations evaluated at runtime are real code).
