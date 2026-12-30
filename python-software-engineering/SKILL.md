@@ -518,14 +518,67 @@ class Cost(BaseModel):
 flowchart LR
     E["Limit reached"] --> S["1 Stop the run"] --> L["2 Write the ledger"] --> N["3 Notify, log, refresh"]
     N -.->|"slow or fails"| K["Steps 1 and 2 still stand"]
+    K --> C["The caller gets a normal result that names the extra that failed"]
 ```
 
 Do the step the promise depends on first (stop the run, write the ledger), then the slow or
 fallible extras (notify, log, refresh a view). A failed or slow extra never undoes or delays
 the main step.
 
-- **Check:** the enforcing step comes before the first `await` on anything outside it, and a
-  test with a slow or failing extra still sees the main step done.
+It doesn't fail the call either. Once the main step is done, raising because an email failed
+tells the caller that nothing happened, and hides that the run was stopped. Give each extra a
+time limit, log its failure, and return the outcome as a field of the result. A failure of the
+main step itself still raises.
+
+```python
+async def attempt(*, extra: Awaitable[None], name: str) -> bool:
+    """Whether the extra finished in time. Its failure is logged, never raised."""
+    try:
+        async with asyncio.timeout(EXTRA_TIMEOUT_SECONDS):
+            await extra
+    except Exception:
+        logger.exception("%s failed", name)
+        return False
+    return True
+
+await runner.stop(run_id=run_id)   # the main step: a failure here raises
+emailed: bool = await attempt(extra=notifier.limit_reached(run_id=run_id), name="limit email")
+return Recorded(run_stopped=True, owner_email="sent" if emailed else "failed")
+```
+
+- **Check:** the enforcing step comes before the first `await` on anything outside it. With each
+  extra failing, and then hanging, a test still sees the main step done and the call return a
+  result that says which extra failed.
+
+### A timeout is not a no
+
+```mermaid
+flowchart TD
+    W["Save the attempt and its key"] --> S["Send the payment"]
+    S -->|accepted| D["Record it as done"]
+    S -->|"clear refusal"| F["Record it as refused, a new attempt is allowed"]
+    S -->|"timeout, lost connection, crash"| U["Unknown: it may have gone through"]
+    U --> K{"Does the other side ignore a repeated key?"}
+    K -->|yes| R["Send again with the same key"]
+    K -->|no| A["Ask it what happened, or a person checks"]
+    A --> N["Until then, every new attempt is refused"]
+```
+
+When a call that can't be taken back (a payment, a refund, an email, an order) times out or
+loses its connection, it may have gone through. That is a third outcome, unknown, and not a
+failure.
+
+- Only a clear refusal from the other side means "not done". Everything else is unknown.
+- Never repeat an unknown call blindly: not in a retry helper, and not by leaving the record
+  looking untouched, so that the next click sends it again.
+- Save the attempt before sending, with a key of its own. If the other side ignores a repeated
+  key, send again with the same one. If not, ask it what happened, or leave it to a person, and
+  refuse new attempts until that is settled.
+- A lock with a lease doesn't replace the saved attempt: once the lease is over, the next writer
+  would send again. If there is nowhere to save the attempt, tell the user, and until that is
+  solved keep the record blocked.
+- **Check:** a test where the call goes through but the answer is lost, followed by a second
+  call, sees one payment. Another where it is refused sees the record free again.
 
 ### Caches follow the source, never lead it
 
@@ -720,6 +773,10 @@ def add_fee(*, conn: Connection, invoice_id: str, fee: Decimal) -> bool:
 - **Keep transactions short.** Slow work and network calls go between acquire and save, outside
   any transaction. If the whole change is one statement (`total = total + 5`), or a few quick ones
   that a `SELECT ... FOR UPDATE` can cover, the transaction alone is enough.
+- **Release on error only when nothing can have happened outside.** `add_fee` may release on every
+  error because its work stays in the database. If the work between acquire and save sends a
+  payment, a timeout must not free the record as if nothing was sent (section 7, "A timeout is
+  not a no").
 - With psycopg, open the connection with `autocommit=True`, so that each `conn.transaction()`
   commits when it ends and is not held inside an outer one.
 - **Typed check:** `acquire` returns `Optional[Invoice]`, so the checker refuses a write that did
@@ -778,7 +835,8 @@ quietly rewrite it inside an unrelated change:
 4. The write-up names fixes as fixes and lists every change in behaviour outside the feature.
 5. For code that counts, pays, limits or decides: the promises are written down, each has a
    test for every way it can break (failed write, retry, expiry, delete, race, change
-   mid-run), and those tests fail on the code from before the change.
+   mid-run), and those tests fail on the code from before the change. A failed extra is in the
+   result, not raised, and a timeout on something that can't be taken back counts as unknown.
 6. Every store, helper and library the change relies on was checked for what it promises on
    failure, and every source of each deciding value is traced to one resolution.
 7. Every database write runs in a transaction, and every read-change-write of a record holds its
