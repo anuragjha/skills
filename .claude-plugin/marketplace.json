@@ -43,6 +43,15 @@
       "skills": [
         "./distributed-systems-engineering"
       ]
+    },
+    {
+      "name": "diagram-vocabulary",
+      "description": "The names of diagrams, charts and other visuals, and the phrases that get them out of an AI agent: pick the type from the question, the format from where it will live, and check the drawing against its source.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./diagram-vocabulary"
+      ]
     }
   ]
 }
