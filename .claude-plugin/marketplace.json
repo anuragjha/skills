@@ -52,6 +52,15 @@
       "skills": [
         "./diagram-vocabulary"
       ]
+    },
+    {
+      "name": "council-review",
+      "description": "Review a pull request with a council: independent judges review alone, a debate cross-examines every finding, and only findings whose code path was executed are reported, in one review with the verdict first.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./council-review"
+      ]
     }
   ]
 }
